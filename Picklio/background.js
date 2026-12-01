@@ -98,6 +98,19 @@ function sendTabMessage(tabId, message) {
 }
 
 /**
+ * Send a message to one frame of a tab. Picklio's content script runs in every
+ * frame (all_frames), so a plain chrome.tabs.sendMessage reaches each iframe
+ * too and every frame draws its own answer panel. Quick Snap always runs in
+ * the top frame (frameId 0); context menu results go to the frame that was
+ * clicked.
+ */
+function sendToFrame(tabId, message, frameId = 0) {
+  chrome.tabs.sendMessage(tabId, message, { frameId }, () => {
+    void chrome.runtime.lastError;
+  });
+}
+
+/**
  * Make sure the content script is present in the active tab. When it is missing,
  * inject it programmatically. This makes the toolbar Quick Snap path more robust
  * on pages that disable right click or load their content dynamically.
@@ -405,7 +418,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === MENU_IDS.VISION && info.srcUrl) {
       const dataUri = await fetchImageAsDataUri(info.srcUrl);
       const result = await performVisionScan(settings.key, dataUri, settings.visionModel);
-      chrome.tabs.sendMessage(tab.id, { type: 'result', result, mode: MENU_IDS.VISION });
+      sendToFrame(tab.id, { type: 'result', result, mode: MENU_IDS.VISION }, info.frameId || 0);
       return;
     }
 
@@ -413,7 +426,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     if (info.menuItemId === MENU_IDS.OCR && info.srcUrl) {
       const dataUri = await fetchImageAsDataUri(info.srcUrl);
       const result = await performOCR(settings.key, dataUri, settings.visionModel);
-      chrome.tabs.sendMessage(tab.id, { type: 'result', result, mode: MENU_IDS.OCR });
+      sendToFrame(tab.id, { type: 'result', result, mode: MENU_IDS.OCR }, info.frameId || 0);
       return;
     }
 
@@ -431,11 +444,11 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     // For normal text selections, call the appropriate text model.
     if (info.selectionText) {
       const result = await handleTextRequest(settings.key, settings.model, info.menuItemId, info.selectionText);
-      chrome.tabs.sendMessage(tab.id, { type: 'result', result, mode: info.menuItemId });
+      sendToFrame(tab.id, { type: 'result', result, mode: info.menuItemId }, info.frameId || 0);
     }
   } catch (error) {
     const message = typeof error === 'string' ? error : error.message || 'Unknown error';
-    chrome.tabs.sendMessage(tab.id, { type: 'result', result: `An error occurred: ${message}` });
+    sendToFrame(tab.id, { type: 'result', result: `An error occurred: ${message}` }, info.frameId || 0);
   }
 });
 
@@ -485,7 +498,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
         const rect = message.rect;
         // If no rectangle information is provided, notify the user.
         if (!rect) {
-          chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: 'No text captured.', mode: MENU_IDS.ANSWER });
+          sendToFrame(snap.tabId, { type: 'result', result: 'No text captured.', mode: MENU_IDS.ANSWER });
           return;
         }
         // Mark this OCR request as originating from Quick Snap by setting fromQuickSnap to true.
@@ -510,15 +523,15 @@ chrome.runtime.onMessage.addListener((message, sender) => {
           });
           capturePromise.then((dataUrl) => {
             if (!dataUrl) {
-            chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: 'Failed to capture screenshot.', mode: MENU_IDS.ANSWER });
+            sendToFrame(snap.tabId, { type: 'result', result: 'Failed to capture screenshot.', mode: MENU_IDS.ANSWER });
               pendingOcrSnap = null;
               return;
             }
             // Send the screenshot and rectangle to the content script for cropping
-            chrome.tabs.sendMessage(snap.tabId, { type: 'cropForOcr', dataUri: dataUrl, rect });
+            sendToFrame(snap.tabId, { type: 'cropForOcr', dataUri: dataUrl, rect });
           });
         } catch (err) {
-          chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: 'Failed to capture screenshot.', mode: MENU_IDS.ANSWER });
+          sendToFrame(snap.tabId, { type: 'result', result: 'Failed to capture screenshot.', mode: MENU_IDS.ANSWER });
           pendingOcrSnap = null;
         }
         return;
@@ -526,11 +539,11 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       // If we have text, call OpenAI and send the answer back to the tab.
       handleTextRequest(snap.key, snap.model, MENU_IDS.ANSWER, text)
         .then((result) => {
-          chrome.tabs.sendMessage(snap.tabId, { type: 'result', result, mode: MENU_IDS.ANSWER });
+          sendToFrame(snap.tabId, { type: 'result', result, mode: MENU_IDS.ANSWER });
         })
         .catch((err) => {
           const msg = typeof err === 'string' ? err : err.message || 'Unknown error';
-          chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: `An error occurred: ${msg}` });
+          sendToFrame(snap.tabId, { type: 'result', result: `An error occurred: ${msg}` });
         });
     }
   }
@@ -547,7 +560,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
     }
     const dataUri = message.dataUri;
     if (!dataUri) {
-      chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: 'Failed to crop image for OCR.', mode: MENU_IDS.OCR });
+      sendToFrame(snap.tabId, { type: 'result', result: 'Failed to crop image for OCR.', mode: MENU_IDS.OCR });
       return;
     }
     // First perform OCR using the selected vision model
@@ -559,20 +572,20 @@ chrome.runtime.onMessage.addListener((message, sender) => {
         if (snap.fromQuickSnap) {
           try {
             const answer = await handleTextRequest(snap.key, snap.model, MENU_IDS.ANSWER, extracted);
-            chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: answer, mode: MENU_IDS.ANSWER });
+            sendToFrame(snap.tabId, { type: 'result', result: answer, mode: MENU_IDS.ANSWER });
           } catch (err) {
             const msg = typeof err === 'string' ? err : err.message || 'Unknown error';
-            chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: `An error occurred: ${msg}`, mode: MENU_IDS.ANSWER });
+            sendToFrame(snap.tabId, { type: 'result', result: `An error occurred: ${msg}`, mode: MENU_IDS.ANSWER });
           }
         } else {
-          chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: extracted, mode: MENU_IDS.OCR });
+          sendToFrame(snap.tabId, { type: 'result', result: extracted, mode: MENU_IDS.OCR });
         }
       })
       .catch((err) => {
         const msg = typeof err === 'string' ? err : err.message || 'Unknown error';
         // If Quick Snap, return error as an answer; else use OCR mode
         const m = snap.fromQuickSnap ? MENU_IDS.ANSWER : MENU_IDS.OCR;
-        chrome.tabs.sendMessage(snap.tabId, { type: 'result', result: `An error occurred: ${msg}`, mode: m });
+        sendToFrame(snap.tabId, { type: 'result', result: `An error occurred: ${msg}`, mode: m });
       });
     return;
   }
