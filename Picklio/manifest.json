@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Picklio",
   "version": "1.2.2",
-  "author": "Mayas Ötegen",
+  "author": "Midnight Lab",
   "description": "Study assistant: answers, hints, explanations, Quick Snap and OCR for text, images and screenshots.",
   "permissions": [
     "contextMenus",
