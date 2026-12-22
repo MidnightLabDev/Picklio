@@ -11,11 +11,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Vision model select element for multimodal tasks
   const visionSelect = document.getElementById('vision-model');
   const stealthCheckbox = document.getElementById('stealth-mode');
+  const contextInput = document.getElementById('context');
   const messageEl = document.getElementById('save-message');
 
   // Load existing settings. We include the vision model so users can select a
   // multimodal model for OCR and vision tasks.
-  const items = await chrome.storage.local.get(['openai_key', 'openai_model', 'openai_vision_model', 'stealth_mode']);
+  const items = await chrome.storage.local.get(['openai_key', 'openai_model', 'openai_vision_model', 'stealth_mode', 'picklio_context']);
+  contextInput.value = items.picklio_context || '';
   if (items.openai_key) {
     apiKeyInput.value = items.openai_key;
   }
@@ -37,7 +39,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const model = modelSelect.value;
     const visionModel = visionSelect.value;
     const stealth = stealthCheckbox.checked;
-    await chrome.storage.local.set({ openai_key: key, openai_model: model, openai_vision_model: visionModel, stealth_mode: stealth });
+    const context = contextInput.value.trim();
+    await chrome.storage.local.set({ openai_key: key, openai_model: model, openai_vision_model: visionModel, stealth_mode: stealth, picklio_context: context });
     messageEl.style.display = 'block';
     setTimeout(() => {
       messageEl.style.display = 'none';

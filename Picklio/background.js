@@ -144,12 +144,14 @@ async function ensureContentScript(tabId) {
  * @param {object} settings Stored OpenAI settings.
  */
 async function startQuickSnapForTab(tabId, settings, options = {}) {
-  const quickModel = DEFAULT_MODEL;
+  // Use the model chosen in Settings (earlier versions always used the default).
+  const quickModel = settings.model;
   pendingQuickSnap = {
     tabId,
     key: settings.key,
     model: quickModel,
-    visionModel: settings.visionModel
+    visionModel: settings.visionModel,
+    context: settings.context
   };
   await ensureContentScript(tabId);
   await sendTabMessage(tabId, {
@@ -221,9 +223,10 @@ function currentModel(saved) {
  * Returns an object with at least the openai_key property when set.
  */
 async function getSettings() {
-  const items = await chrome.storage.local.get(['openai_key', 'openai_model', 'openai_vision_model']);
+  const items = await chrome.storage.local.get(['openai_key', 'openai_model', 'openai_vision_model', 'picklio_context']);
   return {
     key: items.openai_key || '',
+    context: (items.picklio_context || '').trim(),
     model: currentModel(items.openai_model),
     visionModel: currentModel(items.openai_vision_model)
   };
@@ -315,6 +318,22 @@ async function fetchImageAsDataUri(url) {
 }
 
 /**
+ * Build the system prompt. The optional context the user typed in the popup or
+ * Settings (course, topic, answer format) is added so the model reads the
+ * question the right way.
+ *
+ * @param {string} context Optional user context.
+ * @returns {string}
+ */
+function systemPrompt(context) {
+  let prompt = 'You are a careful study assistant. Read the whole question, work it out before answering, and keep the reply short. For multiple choice, give the letter and the exact text of the correct option.';
+  if (context) {
+    prompt += `\n\nUse this context from the student to interpret the question:\n${context}`;
+  }
+  return prompt;
+}
+
+/**
  * Send a request to OpenAI’s chat completion endpoint.
  *
  * @param {string} key API key.
@@ -323,7 +342,7 @@ async function fetchImageAsDataUri(url) {
  * @param {number} maxTokens Maximum number of tokens for the response.
  * @returns {Promise<string>} The assistant’s reply.
  */
-async function callChatCompletion(key, model, messages, maxTokens = 2000) {
+async function callChatCompletion(key, model, messages, maxTokens = 2000, effort = 'low') {
   const url = 'https://api.openai.com/v1/chat/completions';
   const res = await fetch(url, {
     method: 'POST',
@@ -335,7 +354,7 @@ async function callChatCompletion(key, model, messages, maxTokens = 2000) {
       model,
       messages,
       max_completion_tokens: maxTokens,
-      reasoning_effort: 'low'
+      reasoning_effort: effort
     })
   });
   if (!res.ok) {
@@ -354,8 +373,9 @@ async function callChatCompletion(key, model, messages, maxTokens = 2000) {
  * @param {string} dataUri Data URI for the image.
  * @returns {Promise<string>} Description or answer produced by the vision model.
  */
-async function performVisionScan(key, dataUri, model = DEFAULT_MODEL) {
+async function performVisionScan(key, dataUri, model = DEFAULT_MODEL, context = '') {
   const messages = [
+    { role: 'system', content: systemPrompt(context) },
     {
       role: 'user',
       content: [
@@ -364,7 +384,7 @@ async function performVisionScan(key, dataUri, model = DEFAULT_MODEL) {
       ]
     }
   ];
-  return callChatCompletion(key, model, messages, 2000);
+  return callChatCompletion(key, model, messages, 2000, 'medium');
 }
 
 /**
@@ -389,6 +409,30 @@ async function performOCR(key, dataUri, model = DEFAULT_MODEL) {
 }
 
 /**
+ * Answer a Quick Snap selection straight from the cropped screenshot, so the
+ * model sees diagrams, tables and highlighted options instead of OCR text only.
+ *
+ * @param {string} key API key.
+ * @param {string} dataUri Cropped selection as a data URI.
+ * @param {string} model Model name.
+ * @param {string} context Optional user context.
+ * @returns {Promise<string>} The answer.
+ */
+async function performSnapAnswer(key, dataUri, model = DEFAULT_MODEL, context = '') {
+  const messages = [
+    { role: 'system', content: systemPrompt(context) },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Answer the question shown in this image.' },
+        { type: 'image_url', image_url: { url: dataUri } }
+      ]
+    }
+  ];
+  return callChatCompletion(key, model, messages, 2000, 'medium');
+}
+
+/**
  * Request an answer, hint or pointers from the text‑only model.
  *
  * @param {string} key API key.
@@ -396,13 +440,13 @@ async function performOCR(key, dataUri, model = DEFAULT_MODEL) {
  * @param {string} mode Which menu option was selected.
  * @param {string} text Highlighted text.
  */
-async function handleTextRequest(key, model, mode, text) {
+async function handleTextRequest(key, model, mode, text, context = '') {
   const prompt = buildPrompt(mode, text);
   const messages = [
-    { role: 'system', content: 'You are a helpful study assistant.' },
+    { role: 'system', content: systemPrompt(context) },
     { role: 'user', content: prompt }
   ];
-  return callChatCompletion(key, model, messages, 2000);
+  return callChatCompletion(key, model, messages, 2000, 'medium');
 }
 
 // Listen for context menu clicks
@@ -417,7 +461,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     // If the Vision Scan was selected, handle image processing.
     if (info.menuItemId === MENU_IDS.VISION && info.srcUrl) {
       const dataUri = await fetchImageAsDataUri(info.srcUrl);
-      const result = await performVisionScan(settings.key, dataUri, settings.visionModel);
+      const result = await performVisionScan(settings.key, dataUri, settings.visionModel, settings.context);
       sendToFrame(tab.id, { type: 'result', result, mode: MENU_IDS.VISION }, info.frameId || 0);
       return;
     }
@@ -443,7 +487,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 
     // For normal text selections, call the appropriate text model.
     if (info.selectionText) {
-      const result = await handleTextRequest(settings.key, settings.model, info.menuItemId, info.selectionText);
+      const result = await handleTextRequest(settings.key, settings.model, info.menuItemId, info.selectionText, settings.context);
       sendToFrame(tab.id, { type: 'result', result, mode: info.menuItemId }, info.frameId || 0);
     }
   } catch (error) {
@@ -507,6 +551,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
           key: snap.key,
           model: snap.model,
           visionModel: snap.visionModel,
+          context: snap.context,
           fromQuickSnap: true
         };
         try {
@@ -537,7 +582,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
         return;
       }
       // If we have text, call OpenAI and send the answer back to the tab.
-      handleTextRequest(snap.key, snap.model, MENU_IDS.ANSWER, text)
+      handleTextRequest(snap.key, snap.model, MENU_IDS.ANSWER, text, snap.context)
         .then((result) => {
           sendToFrame(snap.tabId, { type: 'result', result, mode: MENU_IDS.ANSWER });
         })
@@ -563,29 +608,26 @@ chrome.runtime.onMessage.addListener((message, sender) => {
       sendToFrame(snap.tabId, { type: 'result', result: 'Failed to crop image for OCR.', mode: MENU_IDS.OCR });
       return;
     }
-    // First perform OCR using the selected vision model
+    // Quick Snap: send the cropped image straight to the model with the
+    // user's context, in one call.
+    if (snap.fromQuickSnap) {
+      performSnapAnswer(snap.key, dataUri, snap.model, snap.context)
+        .then((answer) => {
+          sendToFrame(snap.tabId, { type: 'result', result: answer, mode: MENU_IDS.ANSWER });
+        })
+        .catch((err) => {
+          const msg = typeof err === 'string' ? err : err.message || 'Unknown error';
+          sendToFrame(snap.tabId, { type: 'result', result: `An error occurred: ${msg}`, mode: MENU_IDS.ANSWER });
+        });
+      return;
+    }
     performOCR(snap.key, dataUri, snap.visionModel)
-      .then(async (extracted) => {
-        // If the OCR request originated from Quick Snap, immediately process the
-        // extracted text to generate an answer using the text model. Otherwise
-        // simply return the extracted text.
-        if (snap.fromQuickSnap) {
-          try {
-            const answer = await handleTextRequest(snap.key, snap.model, MENU_IDS.ANSWER, extracted);
-            sendToFrame(snap.tabId, { type: 'result', result: answer, mode: MENU_IDS.ANSWER });
-          } catch (err) {
-            const msg = typeof err === 'string' ? err : err.message || 'Unknown error';
-            sendToFrame(snap.tabId, { type: 'result', result: `An error occurred: ${msg}`, mode: MENU_IDS.ANSWER });
-          }
-        } else {
-          sendToFrame(snap.tabId, { type: 'result', result: extracted, mode: MENU_IDS.OCR });
-        }
+      .then((extracted) => {
+        sendToFrame(snap.tabId, { type: 'result', result: extracted, mode: MENU_IDS.OCR });
       })
       .catch((err) => {
         const msg = typeof err === 'string' ? err : err.message || 'Unknown error';
-        // If Quick Snap, return error as an answer; else use OCR mode
-        const m = snap.fromQuickSnap ? MENU_IDS.ANSWER : MENU_IDS.OCR;
-        sendToFrame(snap.tabId, { type: 'result', result: `An error occurred: ${msg}`, mode: m });
+        sendToFrame(snap.tabId, { type: 'result', result: `An error occurred: ${msg}`, mode: MENU_IDS.OCR });
       });
     return;
   }

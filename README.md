@@ -12,10 +12,11 @@ Picklio is a browser extension that helps answer questions faster, smarter, and 
 
 ## What it does
 
-1. **Quick Snap** lets you select only the part of the screen you want analyzed.
-2. **OCR** reads text from images and screenshots.
-3. **Stealth Mode** keeps answers hidden until you choose to reveal them.
-4. **Explain Answer** tells you why the correct choice is right.
+1. **Quick Snap** lets you select only the part of the screen you want analyzed. The model sees the snapped image itself, so diagrams, tables and highlighted options count.
+2. **Context (optional)** lets you tell Picklio what you're studying (course, topic, answer format) from the toolbar popup or Settings, so it reads questions the right way.
+3. **OCR** reads text from images and screenshots.
+4. **Stealth Mode** keeps answers hidden until you choose to reveal them.
+5. **Explain Answer** tells you why the correct choice is right.
 
 The goal is simple, make answering from text, images, screenshots, and multiple choice questions feel instant and clean.
 
@@ -32,8 +33,9 @@ The goal is simple, make answering from text, images, screenshots, and multiple 
 1. Add Picklio to your browser.
 2. Open Picklio settings.
 3. Paste your OpenAI API key, and pick a model: GPT-6 Luna (default, fast and cheapest) or GPT-6 Sol (smartest).
-4. Highlight text, or use Quick Snap.
-5. Right click and choose what you need, **Get Answer**, **Hint**, **Explain**, or **OCR**.
+4. Optional: add context in the toolbar popup, like your course or topic.
+5. Highlight text, or use Quick Snap.
+6. Right click and choose what you need, **Get Answer**, **Hint**, **Explain**, or **OCR**.
 
 ## How to get your OpenAI API key
 

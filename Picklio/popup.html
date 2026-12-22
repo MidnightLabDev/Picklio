@@ -30,6 +30,45 @@
       button.secondary {
         background-color: #111827;
       }
+      .ctx-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 4px;
+        font-size: 12px;
+        font-weight: bold;
+      }
+      .ctx-tag {
+        display: none;
+        font-weight: normal;
+        font-size: 11px;
+        color: #047857;
+        background: #d1fae5;
+        border-radius: 10px;
+        padding: 1px 8px;
+      }
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        margin-top: 4px;
+        padding: 6px;
+        font: 12px/1.4 sans-serif;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        resize: vertical;
+      }
+      .ctx-clear {
+        display: none;
+        font-size: 11px;
+        color: #666;
+        background: none;
+        border: none;
+        padding: 0;
+        margin-top: 2px;
+        width: auto;
+        cursor: pointer;
+        text-decoration: underline;
+      }
     </style>
   </head>
   <body>
@@ -37,6 +76,12 @@
     <p>
       Highlight text or right click an image on any web page and select the appropriate option from the context menu to get answers, hints or pointers, scan images or extract text via OCR. Use Quick Snap to draw a box around text or diagrams when you need more control.
     </p>
+    <div class="ctx-head">
+      <label for="context">Context (optional)</label>
+      <span class="ctx-tag" id="ctx-tag">Using context</span>
+    </div>
+    <textarea id="context" rows="3" maxlength="1000" placeholder="e.g. IGCSE Chemistry, Unit 4: acids and bases. Answers are A to D."></textarea>
+    <button type="button" class="ctx-clear" id="ctx-clear">Clear</button>
     <button id="quick-snap" class="secondary">Start Quick Snap</button>
     <button id="open-options">Configure API Key</button>
     <script src="popup.js"></script>

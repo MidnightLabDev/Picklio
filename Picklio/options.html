@@ -20,7 +20,8 @@
         font-weight: bold;
       }
       input[type="text"],
-      select {
+      select,
+      textarea {
         width: 100%;
         padding: 8px;
         margin-bottom: 16px;
@@ -58,6 +59,9 @@
         <option value="gpt-6-sol">GPT-6 Sol (smartest)</option>
       </select>
 
+      <label for="context">Context (optional)</label>
+      <textarea id="context" rows="3" maxlength="1000" placeholder="e.g. IGCSE Chemistry, Unit 4: acids and bases. Answers are A to D." style="box-sizing:border-box;font:inherit;resize:vertical;margin-bottom:4px;"></textarea>
+      <span style="display:block;font-size:12px;color:#666;margin-bottom:16px;">Added to every request until you clear it. You can also set it from the toolbar popup.</span>
       <label for="stealth-mode">Stealth Mode</label>
       <!-- Checkbox to enable or disable stealth mode. When enabled, answers remain hidden until the user clicks to reveal them. -->
       <input type="checkbox" id="stealth-mode" />
